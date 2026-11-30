@@ -55,7 +55,8 @@ final class WindowStore: ObservableObject {
 
     private func publishMarks(now: Date) {
         let focused = activeId
-        let next = Dictionary(uniqueKeysWithValues: windows.map { window in
+        // Not uniqueKeysWithValues: that traps on a repeated id, and a crash is worse than a stale mark.
+        let next = Dictionary(windows.map { window in
             (window.id, sessionMark(
                 isProcessing: window.isProcessing,
                 isFocused: window.id == focused,
@@ -63,7 +64,7 @@ final class WindowStore: ObservableObject {
                 leftFocusAt: attention.leftFocusAt[window.id],
                 now: now
             ))
-        })
+        }, uniquingKeysWith: { first, _ in first })
         if next != marks { marks = next }
     }
 
