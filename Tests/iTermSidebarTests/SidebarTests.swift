@@ -88,6 +88,15 @@ private func record(
     #expect(state.activeId == nil)
 }
 
+// A window raised mid-query used to come back twice, and the repeated id crashed
+// WindowStore.publishMarks (Dictionary(uniqueKeysWithValues:) traps on duplicate keys).
+@Test func dropsRepeatedWindowIds() throws {
+    let output = list([list([record(id: 7, name: "first"), record(id: 9), record(id: 7, name: "again")]), int(7)])
+    let state = try #require(parseITermState(output))
+    #expect(state.windows.map(\.id) == [7, 9])
+    #expect(state.windows[0].title == "p — first")
+}
+
 @Test func emptyWindowList() throws {
     let state = try #require(parseITermState(list([NSAppleEventDescriptor.list(), int(0)])))
     #expect(state.windows.isEmpty)

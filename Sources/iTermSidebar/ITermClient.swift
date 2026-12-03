@@ -34,15 +34,17 @@ private let fetchStateScript = """
 tell application "iTerm2"
     set info to {}
     set activeWinId to 0
-    set cw to missing value
     try
-        set cw to current window
+        set activeWinId to id of current window
     end try
-    set wList to windows
-    repeat with i from 1 to count of wList
-        set w to item i of wList
-        set wid to id of w
-        if w is cw then set activeWinId to wid
+    -- `windows` gives z-order references (window 1, window 2, ...) that shift when a window is
+    -- raised, opened or closed mid-loop, so one window could be read twice and another missed.
+    -- Snapshot the ids, then address each window by id. A window closed mid-loop fails this
+    -- run, and the caller keeps the last known list.
+    set wIds to id of windows
+    repeat with i from 1 to count of wIds
+        set wid to item i of wIds
+        set w to (first window whose id is wid)
         set s to current session of current tab of w
         set sessionPath to ""
         try
@@ -74,13 +76,16 @@ func fetchITermState() -> ITermState? {
     return AppleScriptRunner.shared.run(fetchStateScript, label: "fetchITermState").flatMap(parseITermState)
 }
 
-/// Parses the `{info, activeWinId}` result of `fetchStateScript`; malformed window records are dropped.
+/// Parses the `{info, activeWinId}` result of `fetchStateScript`; malformed window records are dropped,
+/// and so is a repeat of a window id already seen (ids key dictionaries and SwiftUI lists downstream).
 func parseITermState(_ output: NSAppleEventDescriptor) -> ITermState? {
     guard output.numberOfItems == 2, let records = output.atIndex(1) else { return nil }
+    var seen = Set<Int32>()
     let windows: [ITerm2Window] = (0..<records.numberOfItems).compactMap { i in
         guard let r = records.atIndex(i + 1), r.numberOfItems >= 5,
               let id = r.atIndex(1)?.int32Value, id > 0,
-              let b = r.atIndex(3), b.numberOfItems == 4 else { return nil }
+              let b = r.atIndex(3), b.numberOfItems == 4,
+              seen.insert(id).inserted else { return nil }
         let edges = (1...4).map { CGFloat(b.atIndex($0)?.int32Value ?? 0) }
         return makeWindow(
             id: Int(id),
