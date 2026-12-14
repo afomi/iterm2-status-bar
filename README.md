@@ -100,6 +100,7 @@ defaults write studio.civic.iterm-sidebar portRange 3000-4999
 
 One folder per line in `~/.config/iterm-sidebar/pinned.txt`; `~` is expanded and `#` lines are comments.
 Pinned folders without an open window are listed under **Pinned** on every sidebar.
+A screen with no iTerm2 sessions shows no sidebar, so open one window to reach your pins there.
 Use **Edit Pinned Projects** at the bottom of the sidebar to open the file in TextEdit.
 
 No network access. No data collection. Runs entirely locally.

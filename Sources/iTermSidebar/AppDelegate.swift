@@ -72,8 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updatePanelVisibility() {
         var appeared = false
         for p in panels {
-            let hasContent = !store.windows(onScreen: p.screen).isEmpty || !store.unopenedPinnedPaths.isEmpty
-            let show = Prefs.sidebarEnabled && hasContent
+            let show = showsSidebar(enabled: Prefs.sidebarEnabled, sessionsOnScreen: store.windows(onScreen: p.screen).count)
             guard show != p.panel.isVisible else { continue }
             p.setVisible(show)
             appeared = appeared || show

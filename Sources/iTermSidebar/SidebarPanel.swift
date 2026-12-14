@@ -60,6 +60,12 @@ final class SidebarPanel {
     }
 }
 
+/// A screen with no iTerm sessions gets no sidebar, even when pins are waiting to be opened.
+/// Pins are listed on the screens that already have one.
+func showsSidebar(enabled: Bool, sessionsOnScreen: Int) -> Bool {
+    enabled && sessionsOnScreen > 0
+}
+
 final class DragHandleView: NSView {
     var onDrag: ((CGFloat) -> Void)?
     var onDragEnd: (() -> Void)?

@@ -2,6 +2,14 @@ import Foundation
 import Testing
 @testable import iTermSidebar
 
+// MARK: - Panel visibility
+
+@Test func screenWithoutSessionsHasNoSidebar() {
+    #expect(showsSidebar(enabled: true, sessionsOnScreen: 0) == false)
+    #expect(showsSidebar(enabled: true, sessionsOnScreen: 2))
+    #expect(showsSidebar(enabled: false, sessionsOnScreen: 2) == false)
+}
+
 // MARK: - Session title / path
 
 @Test func prefersRealSessionPath() {
