@@ -12,6 +12,8 @@ let tabMaxWidth: CGFloat = 220
 /// A refresh that hangs blocks every later refresh, and window clicks queue behind it.
 let processTimeout: TimeInterval = 5
 let appleEventTimeoutSeconds = 5
+/// Menu bar → Set Windows to 100 Columns.
+let standardColumns = 100
 let listPanelOpacity = 0.82
 let tabPanelOpacity = 0.9
 

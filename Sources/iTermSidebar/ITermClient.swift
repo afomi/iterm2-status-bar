@@ -128,6 +128,32 @@ func raiseITermWindow(_ windowId: Int) {
     }
 }
 
+/// Sets every window's current session to `columns` wide. iTerm2 resizes the window to fit and
+/// keeps its rows. Windows are addressed by id, as in `fetchStateScript`. Each is tried on its own,
+/// since a full-screen window refuses the resize.
+func setColumnsScript(_ columns: Int) -> String {
+    """
+    tell application "iTerm2"
+        with timeout of \(appleEventTimeoutSeconds) seconds
+            set wIds to id of windows
+            repeat with i from 1 to count of wIds
+                set wid to item i of wIds
+                try
+                    set columns of current session of current tab of (first window whose id is wid) to \(columns)
+                end try
+            end repeat
+        end timeout
+    end tell
+    """
+}
+
+/// Blocks until iTerm2 has resized its windows; keep off the main thread.
+func setITermWindowColumns(_ columns: Int) {
+    // `tell application` would relaunch iTerm2 if it has been quit.
+    guard isITermRunning else { return }
+    AppleScriptRunner.shared.run(setColumnsScript(columns), label: "setITermWindowColumns")
+}
+
 /// Opens a login shell in `path`, in a new iTerm2 window centered on `screen`.
 @MainActor
 func openITermWindow(path: String, on screen: NSScreen) {

@@ -124,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         accessibilityItem = menuItem("Open Accessibility Settings…", #selector(openAccessibilitySettings))
         menu.addItem(accessibilityItem)
         menu.addItem(.separator())
+        menu.addItem(menuItem("Set Windows to \(standardColumns) Columns", #selector(setStandardColumns)))
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
@@ -152,6 +154,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Prefs.claudeStatus.toggle()
         updateMenu()
         store.refresh()
+    }
+
+    /// A one-off action, not a setting: later manual resizes are left alone.
+    @objc private func setStandardColumns() {
+        Task {
+            await Task.detached(priority: .userInitiated) { setITermWindowColumns(standardColumns) }.value
+            store.refresh()
+        }
     }
 
     @objc private func toggleSort() {

@@ -18,7 +18,7 @@ showing all open iTerm2 windows — filtered to the windows on each screen.
 - Drag the sidebar's left edge to widen it (up to +100pt)
 - Keeps other apps' windows clear of the sidebar and the tab shelf: a zoom or resize into that chrome is pulled back out
 - Refreshes every 1s when iTerm2 is active, every 10s in the background
-- Menu bar icon — Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Quit
+- Menu bar icon — Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Set Windows to 100 Columns, Quit
 - No Dock icon
 
 ## Requirements
@@ -65,7 +65,7 @@ Add `/Applications/iTermSidebar.app` to System Settings → General → Login It
 | Click a `· :4001` port | Opens `http://localhost:4001` |
 | Click a pinned `+` row | Opens a new iTerm2 window in that folder |
 | Drag sidebar left edge | Widens the sidebar |
-| Click menu bar icon | Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Quit |
+| Click menu bar icon | Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Set Windows to 100 Columns, Quit |
 | Yellow ring | Session is working (iTerm saw output recently) |
 | Green dot | This is the focused window, and it is idle |
 | Blue dot | Needs a look: work finished off to the side, or you left this window in the last 3 minutes |

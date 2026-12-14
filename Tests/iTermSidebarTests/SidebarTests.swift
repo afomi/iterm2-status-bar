@@ -396,3 +396,12 @@ private func record(
     let result = applyClaudeStatus([quietButBusy, noisyButIdle, noFile, grok], ttys: ttys, busyByTty: busy)
     #expect(result.map(\.isProcessing) == [true, false, true, true])
 }
+
+// MARK: - Window width
+
+@Test func columnsScriptSetsEachWindowById() {
+    let script = setColumnsScript(100)
+    #expect(script.contains("set wIds to id of windows"))
+    #expect(script.contains("set columns of current session of current tab of (first window whose id is wid) to 100"))
+    #expect(script.contains("with timeout of \(appleEventTimeoutSeconds) seconds"))
+}
