@@ -6,6 +6,12 @@ extension Color {
     }
 }
 
+@MainActor
+func openLocalPort(_ port: Int) {
+    guard let url = URL(string: "http://localhost:\(port)") else { return }
+    NSWorkspace.shared.open(url)
+}
+
 /// Shared chrome for every clickable sidebar row: padding, rounded hover/active background.
 struct SidebarRow<Content: View>: View {
     var isActive = false
@@ -128,11 +134,7 @@ struct WindowRow: View {
                     AgentMark(llm: window.llm)
                 }
                 ForEach(ports, id: \.self) { port in
-                    Button(action: {
-                        if let url = URL(string: "http://localhost:\(port)") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }) {
+                    Button(action: { openLocalPort(port) }) {
                         HStack(spacing: 4) {
                             Text("·")
                                 .font(.system(size: 10))
@@ -303,7 +305,7 @@ struct SessionTab: View {
             .help(window.path)
 
             if let port = ports.first {
-                Button(action: { openPort(port) }) {
+                Button(action: { openLocalPort(port) }) {
                     Text(ports.count == 1 ? ":\(port)" : ":\(port)+")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.accentColor)
@@ -336,11 +338,6 @@ struct SessionTab: View {
         if hovered { return 0.72 }
         if mark == .dormant { return 0.22 }
         return 0.4
-    }
-
-    private func openPort(_ port: Int) {
-        guard let url = URL(string: "http://localhost:\(port)") else { return }
-        NSWorkspace.shared.open(url)
     }
 }
 
