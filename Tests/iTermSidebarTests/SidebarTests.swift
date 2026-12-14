@@ -126,6 +126,14 @@ private func record(
 
 // MARK: - lsof
 
+@Test func hungCommandIsTerminated() {
+    let start = Date()
+    #expect(runProcess("/bin/sleep", ["30"], timeout: 0.3) == "")
+    #expect(Date().timeIntervalSince(start) < 5)
+    #expect(runProcess("/bin/echo", ["ok"], timeout: 5) == "ok\n")
+    #expect(runProcess("/nonexistent", [], timeout: 5) == "")
+}
+
 @Test func parsesLsofAndJoinsPortsToDirectories() {
     let listeners = parseLsof("p100\nf5\nn*:4001\nn[::1]:4001\np200\nn127.0.0.1:4002\nn127.0.0.1:4000\n")
     let pidPorts = listeningPorts(listeners)

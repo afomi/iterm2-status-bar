@@ -10,6 +10,16 @@
 
 **Refresh:** Port scan runs on every store refresh cycle (same background queue as the iTerm2 AppleScript fetch), so latency is bounded by the existing 1s / 10s polling interval.
 
+## Threading
+
+The main actor owns all UI, store state, and Accessibility calls. AX observers deliver on the main run loop.
+One refresh runs at a time: a detached task queries iTerm2, reads the pins file, and scans ports, then hands the snapshot back to the main actor.
+Every AppleScript call goes through one serial queue, because NSAppleScript must not run concurrently. Debug builds assert that it is never called from the main thread.
+A hung refresh would block every later refresh, and window clicks would queue behind it, so each step has a bound:
+the iTerm2 poll and the raise use `with timeout of 5 seconds`, and `lsof` is terminated after 5s.
+Opening a new window has no timeout, since a timeout error would run the fallback and open a second window.
+AX messaging is capped at 0.5s per call, so a hung app cannot stall the main thread for the default 6s.
+
 ## Session title parsing
 
 iTerm2 session names arrive as `"proc — ~/path"`. The path suffix is stripped to get the process name. The path from `session.path` (or parsed from the title as fallback) is used for port matching and sort grouping.

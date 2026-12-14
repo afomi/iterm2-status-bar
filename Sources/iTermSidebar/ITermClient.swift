@@ -10,7 +10,9 @@ final class AppleScriptRunner: @unchecked Sendable {
     /// Blocks the caller until the script finishes; keep off the main thread.
     @discardableResult
     func run(_ source: String, label: String) -> NSAppleEventDescriptor? {
-        queue.sync {
+        // Debug builds catch a caller that would freeze the UI for the whole script.
+        assert(!Thread.isMainThread, "\(label): AppleScript must not run on the main thread")
+        return queue.sync {
             var error: NSDictionary?
             let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
             guard let error else { return result }
@@ -28,10 +30,12 @@ var isITermRunning: Bool {
 
 /// Nested lists keep field boundaries intact, whatever characters titles or paths contain.
 /// Each window record: {id, session name, {x1, y1, x2, y2}, is processing, session path, jobName, commandLine}.
+/// `with timeout` bounds each Apple event, so a hung iTerm2 fails the poll in seconds, not 2 minutes.
 /// `jobName` is the foreground job and does not require shell integration. As of iTerm 3.7 it hides
 /// helper subprocesses (an MCP server spawned by claude, caffeinate) so the name is the agent itself.
 private let fetchStateScript = """
 tell application "iTerm2"
+with timeout of \(appleEventTimeoutSeconds) seconds
     set info to {}
     set activeWinId to 0
     try
@@ -66,6 +70,7 @@ tell application "iTerm2"
         set end of info to {wid, name of s, bounds of w, is processing of s, sessionPath, jobName, commandLine}
     end repeat
     return {info, activeWinId}
+end timeout
 end tell
 """
 
@@ -105,8 +110,10 @@ func raiseITermWindow(_ windowId: Int) {
     DispatchQueue.global(qos: .userInitiated).async {
         AppleScriptRunner.shared.run("""
         tell application "iTerm2"
-            activate
-            select (first window whose id is \(windowId))
+            with timeout of \(appleEventTimeoutSeconds) seconds
+                activate
+                select (first window whose id is \(windowId))
+            end timeout
         end tell
         """, label: "raiseITermWindow")
     }
@@ -129,6 +136,8 @@ func openITermWindow(path: String, on screen: NSScreen) {
     let escapedCommand = command
         .replacingOccurrences(of: "\\", with: "\\\\")
         .replacingOccurrences(of: "\"", with: "\\\"")
+    // No `with timeout` here: launching iTerm2 can be slow, and a timeout error would run the fallback
+    // and open a second window.
     let script = """
     tell application "iTerm2"
         activate

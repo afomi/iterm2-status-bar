@@ -20,16 +20,31 @@ func parseLsof(_ output: String) -> [LsofRecord] {
 }
 
 func runLsof(_ arguments: [String]) -> [LsofRecord] {
+    parseLsof(runProcess("/usr/sbin/lsof", arguments, timeout: processTimeout))
+}
+
+/// Stdout of a short-lived command, or "" if it could not start.
+/// A command still running after `timeout` is terminated, so a hung lsof (a stale network
+/// mount, say) cannot hold the refresh, and every refresh after it, forever.
+func runProcess(_ path: String, _ arguments: [String], timeout: TimeInterval) -> String {
     let task = Process()
-    task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+    task.executableURL = URL(fileURLWithPath: path)
     task.arguments = arguments
     let pipe = Pipe()
     task.standardOutput = pipe
-    task.standardError = Pipe()
-    guard (try? task.run()) != nil else { return [] }
-    let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    // An unread pipe fills up and blocks the command, so its warnings are discarded instead.
+    task.standardError = FileHandle.nullDevice
+    guard (try? task.run()) != nil else { return "" }
+    let watchdog = DispatchWorkItem { [task] in
+        guard task.isRunning else { return }
+        log("runProcess: \(path) timed out after \(timeout)s")
+        task.terminate()
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
     task.waitUntilExit()
-    return parseLsof(output)
+    watchdog.cancel()
+    return String(data: data, encoding: .utf8) ?? ""
 }
 
 /// [pid: ports] from listener records named like `*:4001`, `127.0.0.1:4001`, `[::1]:4001`.
@@ -63,8 +78,9 @@ func validPortRange(_ raw: String?) -> String {
 
 /// Returns [normalizedPath: [port]] for TCP listeners in the configured range, resolved via pid -> cwd.
 func fetchPortMap() -> [String: [Int]] {
-    let pidPorts = listeningPorts(runLsof(["-iTCP:\(Prefs.portRange)", "-sTCP:LISTEN", "-nP", "-Fpn"]))
+    // -w drops warnings, e.g. about mounts lsof cannot stat.
+    let pidPorts = listeningPorts(runLsof(["-iTCP:\(Prefs.portRange)", "-sTCP:LISTEN", "-nP", "-w", "-Fpn"]))
     guard !pidPorts.isEmpty else { return [:] }
     let pids = pidPorts.keys.map(String.init).joined(separator: ",")
-    return portsByDirectory(cwds: runLsof(["-a", "-d", "cwd", "-Fpn", "-p", pids]), pidPorts: pidPorts)
+    return portsByDirectory(cwds: runLsof(["-a", "-d", "cwd", "-w", "-Fpn", "-p", pids]), pidPorts: pidPorts)
 }

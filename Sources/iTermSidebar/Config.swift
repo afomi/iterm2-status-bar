@@ -8,6 +8,10 @@ let defaultPortRange = "4000-4999"
 let tabStripHeight: CGFloat = 42
 let tabMinWidth: CGFloat = 112
 let tabMaxWidth: CGFloat = 220
+/// Upper bound on one poll's subprocesses (`lsof`) and on each Apple event iTerm2 is sent.
+/// A refresh that hangs blocks every later refresh, and window clicks queue behind it.
+let processTimeout: TimeInterval = 5
+let appleEventTimeoutSeconds = 5
 let listPanelOpacity = 0.82
 let tabPanelOpacity = 0.9
 
