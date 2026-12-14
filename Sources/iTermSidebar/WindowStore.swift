@@ -17,14 +17,22 @@ final class WindowStore: ObservableObject {
         let state: ITermState?
         let pinned: [String]
         let ports: [String: [Int]]
+        /// nil when the Claude status toggle is off or the session files can't be read.
+        let claudeBusy: [String: Bool]?
     }
 
     func refresh() {
         guard !refreshInFlight else { return }
         refreshInFlight = true
         Task {
+            let useClaudeStatus = Prefs.claudeStatus
             let snapshot = await Task.detached(priority: .background) {
-                Snapshot(state: fetchITermState(), pinned: loadPinnedPaths(), ports: fetchPortMap())
+                Snapshot(
+                    state: fetchITermState(),
+                    pinned: loadPinnedPaths(),
+                    ports: fetchPortMap(),
+                    claudeBusy: useClaudeStatus ? fetchClaudeBusyByTty() : nil
+                )
             }.value
             apply(snapshot)
             refreshInFlight = false
@@ -38,7 +46,10 @@ final class WindowStore: ObservableObject {
     private func apply(_ snapshot: Snapshot) {
         let now = Date()
         if let state = snapshot.state {
-            let windows = state.windows.map(applyDemoMode)  // no-op unless demoMode in Demo.swift
+            var windows = state.windows.map(applyDemoMode)  // no-op unless demoMode in Demo.swift
+            if let claudeBusy = snapshot.claudeBusy {
+                windows = applyClaudeStatus(windows, ttys: state.ttys, busyByTty: claudeBusy)
+            }
             attention = updateAttention(
                 attention,
                 windows: windows.map { SessionSnapshot(id: $0.id, isProcessing: $0.isProcessing) },

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sortItem: NSMenuItem!
     private var reserveSpaceItem: NSMenuItem!
     private var accessibilityItem: NSMenuItem!
+    private var claudeStatusItem: NSMenuItem!
     private var reserveBlocked = false
     private lazy var reserver = SidebarSpaceReserver { [weak self] in
         guard Prefs.reserveSpace, let self else { return [] }
@@ -118,6 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(tabsItem)
         menu.addItem(sortItem)
         menu.addItem(reserveSpaceItem)
+        claudeStatusItem = menuItem("Use Claude's Own Status", #selector(toggleClaudeStatus))
+        menu.addItem(claudeStatusItem)
         accessibilityItem = menuItem("Open Accessibility Settings…", #selector(openAccessibilitySettings))
         menu.addItem(accessibilityItem)
         menu.addItem(.separator())
@@ -142,6 +145,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reserveSpaceItem.title = "Keep Windows Clear of Sidebar" + (reserveBlocked ? " (Needs Accessibility)" : "")
         reserveSpaceItem.state = reserveBlocked ? .mixed : Prefs.reserveSpace ? .on : .off
         accessibilityItem.isHidden = !reserveBlocked
+        claudeStatusItem.state = Prefs.claudeStatus ? .on : .off
+    }
+
+    @objc private func toggleClaudeStatus() {
+        Prefs.claudeStatus.toggle()
+        updateMenu()
+        store.refresh()
     }
 
     @objc private func toggleSort() {

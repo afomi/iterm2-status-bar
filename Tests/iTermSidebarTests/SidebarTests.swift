@@ -371,3 +371,28 @@ private func record(
     #expect(clampedFrame(for: CGRect(x: 500, y: 0, width: 900, height: 500), reserved: [sidebar], minimumWidth: 300) == nil)
     #expect(clampedFrame(for: CGRect(x: 0, y: -700, width: 1440, height: 1500), reserved: [shelf], minimumWidth: 300) == nil)
 }
+
+// MARK: - Claude's own status (optional, off by default)
+
+@Test func readsClaudeSessionRecord() {
+    let json = #"{"pid":19429,"cwd":"/x","kind":"interactive","status":"busy","name":"x-2c"}"#
+    #expect(parseClaudeSession(Data(json.utf8)) == ClaudeSessionRecord(pid: 19429, status: "busy"))
+    #expect(parseClaudeSession(Data("not json".utf8)) == nil)
+}
+
+@Test func mapsPidsToTerminals() {
+    let output = "19429 ttys012\n  801 ??\n 3051 ttys003\n"
+    #expect(parsePsTty(output) == [19429: "/dev/ttys012", 3051: "/dev/ttys003"])
+}
+
+@Test func claudeStatusDecidesClaudeRowsOnly() {
+    let quietButBusy = makeWindow(id: 1, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: false)
+    let noisyButIdle = makeWindow(id: 2, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: true)
+    let noFile = makeWindow(id: 3, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: true)
+    let grok = makeWindow(id: 4, sessionName: "grok", path: "~/workspace/past", frame: .zero, processing: true)
+    let ttys = [1: "/dev/ttys001", 2: "/dev/ttys002", 3: "/dev/ttys003", 4: "/dev/ttys004"]
+    let busy = ["/dev/ttys001": true, "/dev/ttys002": false, "/dev/ttys004": false]
+
+    let result = applyClaudeStatus([quietButBusy, noisyButIdle, noFile, grok], ttys: ttys, busyByTty: busy)
+    #expect(result.map(\.isProcessing) == [true, false, true, true])
+}

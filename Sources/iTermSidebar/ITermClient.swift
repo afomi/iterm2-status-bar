@@ -32,7 +32,7 @@ var isITermRunning: Bool {
 }
 
 /// Nested lists keep field boundaries intact, whatever characters titles or paths contain.
-/// Each window record: {id, session name, {x1, y1, x2, y2}, is processing, session path, jobName, commandLine}.
+/// Each window record: {id, session name, {x1, y1, x2, y2}, is processing, session path, jobName, commandLine, tty}.
 /// `with timeout` bounds each Apple event, so a hung iTerm2 fails the poll in seconds, not 2 minutes.
 /// `jobName` is the foreground job and does not require shell integration. As of iTerm 3.7 it hides
 /// helper subprocesses (an MCP server spawned by claude, caffeinate) so the name is the agent itself.
@@ -70,7 +70,11 @@ with timeout of \(appleEventTimeoutSeconds) seconds
         try
             set commandLine to variable s named "commandLine"
         end try
-        set end of info to {wid, name of s, bounds of w, is processing of s, sessionPath, jobName, commandLine}
+        set sessionTty to ""
+        try
+            set sessionTty to tty of s
+        end try
+        set end of info to {wid, name of s, bounds of w, is processing of s, sessionPath, jobName, commandLine, sessionTty}
     end repeat
     return {info, activeWinId}
 end timeout
@@ -89,11 +93,13 @@ func fetchITermState() -> ITermState? {
 func parseITermState(_ output: NSAppleEventDescriptor) -> ITermState? {
     guard output.numberOfItems == 2, let records = output.atIndex(1) else { return nil }
     var seen = Set<Int32>()
+    var ttys: [Int: String] = [:]
     let windows: [ITerm2Window] = (0..<records.numberOfItems).compactMap { i in
         guard let r = records.atIndex(i + 1), r.numberOfItems >= 5,
               let id = r.atIndex(1)?.int32Value, id > 0,
               let b = r.atIndex(3), b.numberOfItems == 4,
               seen.insert(id).inserted else { return nil }
+        if let tty = r.atIndex(8)?.stringValue, !tty.isEmpty { ttys[Int(id)] = tty }
         let edges = (1...4).map { CGFloat(b.atIndex($0)?.int32Value ?? 0) }
         return makeWindow(
             id: Int(id),
@@ -106,7 +112,7 @@ func parseITermState(_ output: NSAppleEventDescriptor) -> ITermState? {
         )
     }
     let activeId = Int(output.atIndex(2)?.int32Value ?? 0)
-    return ITermState(windows: windows, activeId: activeId > 0 ? activeId : nil)
+    return ITermState(windows: windows, activeId: activeId > 0 ? activeId : nil, ttys: ttys)
 }
 
 func raiseITermWindow(_ windowId: Int) {
