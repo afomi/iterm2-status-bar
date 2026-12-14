@@ -28,7 +28,5 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>iTermSidebar reads iTerm2 window titles, positions, and session state to display them in the sidebar.</string>
-    <key>NSAppleScriptEnabled</key>
-    <true/>
 </dict>
 </plist>
