@@ -56,3 +56,9 @@ private let logger = Logger(subsystem: "studio.civic.iterm-sidebar", category: "
 func log(_ msg: String) {
     logger.notice("\(msg, privacy: .public)")
 }
+
+/// Folder paths name projects and people, and `log show` and sysdiagnoses keep them,
+/// so the path is logged as private (shown as <private> unless private data is turned on).
+func log(_ msg: String, path: String) {
+    logger.notice("\(msg, privacy: .public): \(path, privacy: .private)")
+}

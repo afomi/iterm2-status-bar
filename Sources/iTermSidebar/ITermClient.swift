@@ -16,7 +16,10 @@ final class AppleScriptRunner: @unchecked Sendable {
             var error: NSDictionary?
             let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
             guard let error else { return result }
-            let message = "\(label) AppleScript error: \(error)"
+            // Only the error number: the full dictionary can quote the script, and with it
+            // paths and commands.
+            let number = error[NSAppleScript.errorNumber] as? Int ?? 0
+            let message = "\(label) AppleScript error \(number)"
             if message != lastError { log(message) }
             lastError = message
             return nil
@@ -123,7 +126,13 @@ func raiseITermWindow(_ windowId: Int) {
 @MainActor
 func openITermWindow(path: String, on screen: NSScreen) {
     let targetPath = normalize(path)
-    log("openITermWindow: \(targetPath)")
+    log("openITermWindow", path: targetPath)
+    // The command passes through iTerm2's own command-line parser, not /bin/sh, so refuse
+    // anything a parser could treat as a line break or terminal control.
+    guard !containsControlCharacters(targetPath) else {
+        log("openITermWindow: refusing a path with control characters")
+        return
+    }
 
     let sf = screen.frame
     let size = CGSize(width: min(800, sf.width * 0.7), height: min(600, sf.height * 0.7))
@@ -131,7 +140,7 @@ func openITermWindow(path: String, on screen: NSScreen) {
         CGRect(x: sf.midX - size.width / 2, y: sf.midY - size.height / 2, width: size.width, height: size.height),
         primaryHeight: primaryScreenHeight
     )
-    let shellPath = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+    let shellPath = loginShell(from: ProcessInfo.processInfo.environment["SHELL"])
     let command = loginShellCommand(in: targetPath, shell: shellPath)
     let escapedCommand = command
         .replacingOccurrences(of: "\\", with: "\\\\")

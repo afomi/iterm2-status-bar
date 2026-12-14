@@ -74,6 +74,17 @@ func loginShellCommand(in path: String, shell: String) -> String {
     "/bin/sh -c \(shellQuote("cd \"$0\"; exec \"$1\" -l")) \(shellQuote(path)) \(shellQuote(shell))"
 }
 
+/// The user's shell when $SHELL names an executable by absolute path, else /bin/zsh.
+func loginShell(from env: String?) -> String {
+    guard let env, env.hasPrefix("/"), !containsControlCharacters(env),
+          FileManager.default.isExecutableFile(atPath: env) else { return "/bin/zsh" }
+    return env
+}
+
+func containsControlCharacters(_ s: String) -> Bool {
+    s.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+}
+
 func shellQuote(_ s: String) -> String {
     "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }

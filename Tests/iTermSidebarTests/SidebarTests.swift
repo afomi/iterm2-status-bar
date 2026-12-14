@@ -45,6 +45,36 @@ func fallsBackToPathInSessionName(separator: String) {
         == #"/bin/sh -c 'cd "$0"; exec "$1" -l' '/tmp/my dir' '/bin/zsh'"#)
 }
 
+/// /bin/sh must hand the path and shell back byte for byte, whatever they contain.
+@Test(arguments: ["/tmp/it's", #"/tmp/a "b""#, #"/tmp/back\slash"#, "/tmp/$(touch pwned)", "/tmp/`id`", "/tmp/semi;colon", "/tmp/ünï code"])
+func loginShellCommandRoundTripsThroughSh(path: String) throws {
+    let command = loginShellCommand(in: path, shell: "/bin/zsh")
+        .replacingOccurrences(of: #"'cd "$0"; exec "$1" -l'"#, with: #"'printf "%s\n%s" "$0" "$1"'"#)
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/bin/sh")
+    task.arguments = ["-c", command]
+    let pipe = Pipe()
+    task.standardOutput = pipe
+    try task.run()
+    let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    task.waitUntilExit()
+    #expect(out == "\(path)\n/bin/zsh")
+}
+
+@Test func controlCharactersAreDetected() {
+    #expect(containsControlCharacters("/tmp/a\nb"))
+    #expect(containsControlCharacters("/tmp/\u{1b}[31m"))
+    #expect(!containsControlCharacters("/tmp/my dir/ünï"))
+}
+
+@Test func loginShellFallsBackWhenShellIsNotAnAbsoluteExecutable() {
+    #expect(loginShell(from: "/bin/zsh") == "/bin/zsh")
+    #expect(loginShell(from: nil) == "/bin/zsh")
+    #expect(loginShell(from: "zsh") == "/bin/zsh")
+    #expect(loginShell(from: "/bin/zsh\n; id") == "/bin/zsh")
+    #expect(loginShell(from: "/nonexistent/shell") == "/bin/zsh")
+}
+
 @Test func normalizesNonBreakingSpaces() {
     let w = makeWindow(id: 1, sessionName: "zsh\u{00a0}—\u{202f}/tmp/x", path: "", frame: .zero, processing: false)
     #expect(w.title == "x — zsh")
