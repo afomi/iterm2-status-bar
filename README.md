@@ -126,6 +126,7 @@ If a build is already running, `open` only focuses it; quit it from the menu bar
 | `SidebarViews.swift` | SwiftUI rows and sidebar |
 | `WindowStore.swift` | Observable state and refresh |
 | `ITermClient.swift` | AppleScript queries and actions, result parsing |
+| `WindowRaiser.swift` | Raises a clicked window without waiting for the poll |
 | `Session.swift` | Dot state (working / active / review / dormant) and agent names |
 | `Ports.swift` / `Pinned.swift` | `lsof` port scan / pinned-projects file |
 | `SidebarSpaceReserver.swift` | Accessibility-based window trimming |

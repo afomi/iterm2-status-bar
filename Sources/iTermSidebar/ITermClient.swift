@@ -186,19 +186,6 @@ func parseITermState(_ output: NSAppleEventDescriptor) -> ITermState? {
     return ITermState(windows: windows, activeId: activeId > 0 ? activeId : nil, ttys: ttys)
 }
 
-func raiseITermWindow(_ windowId: Int) {
-    DispatchQueue.global(qos: .userInitiated).async {
-        AppleScriptRunner.shared.run("""
-        tell application "iTerm2"
-            with timeout of \(appleEventTimeoutSeconds) seconds
-                activate
-                select (first window whose id is \(windowId))
-            end timeout
-        end tell
-        """, label: "raiseITermWindow")
-    }
-}
-
 /// Sets every window's current session to `columns` wide. iTerm2 resizes the window to fit and
 /// keeps its rows. Windows are addressed by id, as in `fetchStateScript`. Each is tried on its own,
 /// since a full-screen window refuses the resize.
@@ -237,6 +224,7 @@ func openITermWindow(path: String, on screen: NSScreen) {
         return
     }
 
+    let mark = WindowRaiser.shared.willOpenWindow()
     let sf = screen.frame
     let size = CGSize(width: min(800, sf.width * 0.7), height: min(600, sf.height * 0.7))
     let b = flipped(
@@ -260,7 +248,10 @@ func openITermWindow(path: String, on screen: NSScreen) {
     """
 
     DispatchQueue.global(qos: .userInitiated).async {
-        guard AppleScriptRunner.shared.run(script, label: "openITermWindow") == nil else { return }
+        guard AppleScriptRunner.shared.run(script, label: "openITermWindow") == nil else {
+            Task { @MainActor in WindowRaiser.shared.restoreClick(since: mark) }
+            return
+        }
         // Fallback: let iTerm2 open the folder itself.
         DispatchQueue.main.async {
             guard let iTermURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: iTermBundleID) else {
@@ -271,7 +262,10 @@ func openITermWindow(path: String, on screen: NSScreen) {
                 [URL(fileURLWithPath: targetPath, isDirectory: true)],
                 withApplicationAt: iTermURL,
                 configuration: NSWorkspace.OpenConfiguration()
-            )
+            ) { _, error in
+                if let error { log("openITermWindow: fallback error \((error as NSError).code)") }
+                Task { @MainActor in WindowRaiser.shared.restoreClick(since: mark) }
+            }
         }
     }
 }

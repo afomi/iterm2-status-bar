@@ -78,6 +78,21 @@ func updateAttention(
     return next
 }
 
+/// A poll's activity is judged by the focus it saw, then the focus moves to `focusedId`. They differ
+/// when a row was clicked mid-poll: a job that stopped in the window you were looking at was seen,
+/// even though you have since clicked away.
+func attentionAfterPoll(
+    _ attention: SessionAttention,
+    windows: [SessionSnapshot],
+    polledFocus: Int?,
+    focusedId: Int?,
+    now: Date
+) -> SessionAttention {
+    let seen = updateAttention(attention, windows: windows, focusedId: polledFocus, now: now)
+    guard polledFocus != focusedId else { return seen }
+    return updateAttention(seen, windows: windows, focusedId: focusedId, now: now)
+}
+
 func attentionRank(_ mark: SessionMark) -> Int {
     switch mark {
     case .working: 0

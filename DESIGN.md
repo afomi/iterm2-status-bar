@@ -15,7 +15,10 @@
 The main actor owns all UI, store state, and Accessibility calls. AX observers deliver on the main run loop.
 One refresh runs at a time: a detached task queries iTerm2, reads the pins file, and scans ports, then hands the snapshot back to the main actor.
 Every AppleScript call goes through one serial queue, because NSAppleScript must not run concurrently. Debug builds assert that it is never called from the main thread.
-A hung refresh would block every later refresh, and window clicks would queue behind it, so each step has a bound:
+Clicking a row skips that queue. It sends `activate` and `select` to iTerm2 as direct Apple events, which iTerm2 answers between the poll's own events, so a click doesn't wait for a poll to finish.
+A poll that overlaps a click, or starts before the raise has finished, keeps the clicked window focused, since it may have read the focus from before. It still judges finished jobs by the focus it saw. Clicking a row counts as having seen it, even if the raise then fails.
+Opening a pinned folder does use the queue, so it can finish after a later click. When it does, the clicked window is raised again, unless a newer open is on its way.
+A hung refresh would block every later refresh, so each step has a bound:
 each Apple event in the iTerm2 poll and the raise times out after 5s, the first timeout ends the poll, and `lsof` is terminated after 5s.
 Opening a new window has no timeout, since a timeout error would run the fallback and open a second window.
 AX messaging is capped at 0.5s per call, so a hung app cannot stall the main thread for the default 6s.

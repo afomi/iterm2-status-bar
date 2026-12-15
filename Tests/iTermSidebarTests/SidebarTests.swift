@@ -462,6 +462,97 @@ private func rawPoll(
     #expect(result.map(\.isProcessing) == [true, false, true, true])
 }
 
+// MARK: - Clicking a row
+
+@Test func clickActivatesITermThenSelectsTheWindowById() throws {
+    let events = try #require(raiseWindowEvents(42))
+    #expect(events.map(\.eventClass) == [fourCharCode("misc"), fourCharCode("Itrm")])
+    #expect(events.map(\.eventID) == [fourCharCode("actv"), fourCharCode("slct")])
+    let window = try #require(events[1].paramDescriptor(forKeyword: fourCharCode("----")))
+    #expect(window.descriptorType == fourCharCode("obj "))
+    #expect(window.forKeyword(fourCharCode("want"))?.typeCodeValue == fourCharCode("cwin"))
+    #expect(window.forKeyword(fourCharCode("form"))?.enumCodeValue == fourCharCode("ID  "))
+    #expect(window.forKeyword(fourCharCode("seld"))?.int32Value == 42)
+}
+
+@Test func failedActivateDoesNotSendSelect() throws {
+    let events = try #require(raiseWindowEvents(42))
+    var sent = 0
+    deliverInOrder(events) { _ in sent += 1; return 0 }
+    #expect(sent == 2)
+    sent = 0
+    deliverInOrder(events) { _ in sent += 1; return -1712 }
+    #expect(sent == 1)
+    sent = 0
+    deliverInOrder(events) { _ in sent += 1; throw NSError(domain: NSOSStatusErrorDomain, code: -1712) }
+    #expect(sent == 1)
+}
+
+/// Holds each raise until released, and records the order they were sent in.
+private final class FakeITerm: @unchecked Sendable {
+    let gate = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var ids: [Int] = []
+    var raised: [Int] { lock.withLock { ids } }
+    func raise(_ id: Int) {
+        gate.wait()
+        lock.withLock { ids.append(id) }
+    }
+}
+
+@MainActor
+private func settle(_ raiser: WindowRaiser) async throws {
+    for _ in 0..<200 where !raiser.focusIsSettled(since: raiser.mark()) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(raiser.focusIsSettled(since: raiser.mark()))
+}
+
+@MainActor
+@Test func pollThatOverlapsAClickDoesNotSetTheFocus() async throws {
+    let iTerm = FakeITerm()
+    let raiser = WindowRaiser(send: iTerm.raise)
+    let before = raiser.mark()
+    #expect(raiser.focusIsSettled(since: before))
+    raiser.click(1)
+    #expect(!raiser.focusIsSettled(since: before))  // clicked while the poll ran
+    let pending = raiser.mark()
+    iTerm.gate.signal()
+    try await settle(raiser)
+    #expect(!raiser.focusIsSettled(since: pending))  // the poll began before the raise finished
+    #expect(iTerm.raised == [1])
+}
+
+@MainActor
+@Test func openingAWindowGivesFocusBackToALaterClick() async throws {
+    let iTerm = FakeITerm()
+    let raiser = WindowRaiser(send: iTerm.raise)
+    for _ in 0..<4 { iTerm.gate.signal() }
+    raiser.click(1)
+    let first = raiser.willOpenWindow()
+    raiser.restoreClick(since: first)  // no click since: the new window keeps the focus
+    raiser.click(2)
+    raiser.restoreClick(since: first)
+    try await settle(raiser)
+    #expect(iTerm.raised == [1, 2, 2])
+
+    let second = raiser.willOpenWindow()
+    raiser.restoreClick(since: first)  // a newer window is on its way, so it gets the focus
+    raiser.restoreClick(since: second)
+    try await settle(raiser)
+    #expect(iTerm.raised == [1, 2, 2])
+}
+
+@Test func jobThatStoppedInFrontOfYouIsNotAReviewAfterClickingAway() {
+    let now = Date()
+    let working = [SessionSnapshot(id: 1, isProcessing: true), SessionSnapshot(id: 2, isProcessing: false)]
+    let stopped = [SessionSnapshot(id: 1, isProcessing: false), SessionSnapshot(id: 2, isProcessing: false)]
+    var attention = updateAttention(SessionAttention(), windows: working, focusedId: 1, now: now)
+    attention = updateAttention(attention, windows: working, focusedId: 2, now: now)  // the click
+    attention = attentionAfterPoll(attention, windows: stopped, polledFocus: 1, focusedId: 2, now: now)
+    #expect(attention.needsReview.isEmpty)
+    #expect(attention.focusedId == 2)
+    #expect(attention.leftFocusAt == [1: now])
+}
+
 // MARK: - Window width
 
 @Test func columnsScriptSetsEachWindowById() {

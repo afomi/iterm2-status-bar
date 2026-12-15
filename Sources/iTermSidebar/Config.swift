@@ -9,7 +9,7 @@ let tabStripHeight: CGFloat = 42
 let tabMinWidth: CGFloat = 112
 let tabMaxWidth: CGFloat = 220
 /// Upper bound on one poll's subprocesses (`lsof`) and on each Apple event iTerm2 is sent.
-/// A refresh that hangs blocks every later refresh, and window clicks queue behind it.
+/// A refresh that hangs blocks every later refresh.
 let processTimeout: TimeInterval = 5
 let appleEventTimeoutSeconds = 5
 /// Menu bar → Set Windows to 100 Columns.

@@ -24,6 +24,7 @@ final class WindowStore: ObservableObject {
     func refresh() {
         guard !refreshInFlight else { return }
         refreshInFlight = true
+        let raises = WindowRaiser.shared.mark()
         Task {
             let useClaudeStatus = Prefs.claudeStatus
             let snapshot = await Task.detached(priority: .background) {
@@ -34,7 +35,7 @@ final class WindowStore: ObservableObject {
                     claudeBusy: useClaudeStatus ? fetchClaudeBusyByTty() : nil
                 )
             }.value
-            apply(snapshot)
+            apply(snapshot, focusSettled: WindowRaiser.shared.focusIsSettled(since: raises))
             refreshInFlight = false
             onRefresh?()
         }
@@ -43,21 +44,25 @@ final class WindowStore: ObservableObject {
     /// Only assigns what changed, to avoid spurious SwiftUI redraws.
     /// On a failed iTerm query, keeps the last known windows rather than flashing empty.
     /// Marks are recomputed on every attempt so a window you left can fade from blue to gray.
-    private func apply(_ snapshot: Snapshot) {
+    /// `focusSettled` is false when a click overlapped the poll. The clicked row then stays focused
+    /// until the next poll, so the highlight doesn't jump back.
+    private func apply(_ snapshot: Snapshot, focusSettled: Bool) {
         let now = Date()
         if let state = snapshot.state {
             var windows = state.windows.map(applyDemoMode)  // no-op unless demoMode in Demo.swift
             if let claudeBusy = snapshot.claudeBusy {
                 windows = applyClaudeStatus(windows, ttys: state.ttys, busyByTty: claudeBusy)
             }
-            attention = updateAttention(
+            let focusedId = focusSettled ? state.activeId : activeId
+            attention = attentionAfterPoll(
                 attention,
                 windows: windows.map { SessionSnapshot(id: $0.id, isProcessing: $0.isProcessing) },
-                focusedId: state.activeId,
+                polledFocus: state.activeId,
+                focusedId: focusedId,
                 now: now
             )
             if windows != self.windows { self.windows = windows }
-            if state.activeId != activeId { activeId = state.activeId }
+            if focusedId != activeId { activeId = focusedId }
         }
         if snapshot.pinned != pinnedPaths { pinnedPaths = snapshot.pinned }
         if snapshot.ports != portMap { portMap = snapshot.ports }
@@ -103,6 +108,6 @@ final class WindowStore: ObservableObject {
         )
         activeId = w.id  // optimistic highlight; clears "needs review" for this window
         publishMarks(now: now)
-        raiseITermWindow(w.id)
+        WindowRaiser.shared.click(w.id)
     }
 }

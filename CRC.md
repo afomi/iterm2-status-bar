@@ -30,6 +30,14 @@ classDiagram
         +activate(ITerm2Window)
     }
 
+    class WindowRaiser {
+        +click(windowId)
+        +mark() Mark
+        +focusIsSettled(since: Mark) Bool
+        +willOpenWindow() Mark
+        +restoreClick(since: Mark)
+    }
+
     class AppDelegate {
         +[SidebarPanel] panels
         +NSStatusItem statusItem
@@ -95,6 +103,7 @@ classDiagram
     SidebarView --> WindowRow : renders per open window
     SidebarView --> PinnedRow : renders per unopened pinned path
     WindowStore --> ITerm2Window : publishes list of
+    WindowStore --> WindowRaiser : sends clicks, asks if a poll's focus is settled
     WindowRow --> ITerm2Window : displays
     WindowRow --> SidebarRow : wraps
     PinnedRow --> SidebarRow : wraps
@@ -129,6 +138,7 @@ sequenceDiagram
 | Equality-guard before `@Published` assign | Prevents SwiftUI from repainting on every poll tick when data hasn't changed |
 | `~/Library/Application Support/iTermSidebar/instance.lock` (fixed path) | `FileManager.temporaryDirectory` is session-scoped — different launches got different paths, defeating the singleton lock |
 | AppleScript returns nested lists | Field boundaries survive any characters in titles/paths (replaced `\|\|\|`-joined strings) |
+| Clicks bypass the AppleScript queue (`WindowRaiser`) | A poll takes seconds with many windows, and a click would wait for it |
 | Skip AppleScript when iTerm2 isn't running | `tell application` would relaunch iTerm2 after the user quits it |
 | Sidebar visibility = `Prefs.sidebarEnabled && screen has windows` | One method shows/hides panels, so Hide survives refreshes |
 | Trim windows via Accessibility, not reserve space | macOS has no public API to shrink `visibleFrame` |
