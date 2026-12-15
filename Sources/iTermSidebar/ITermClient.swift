@@ -31,64 +31,135 @@ var isITermRunning: Bool {
     !NSRunningApplication.runningApplications(withBundleIdentifier: iTermBundleID).isEmpty
 }
 
-/// Nested lists keep field boundaries intact, whatever characters titles or paths contain.
-/// Each window record: {id, session name, {x1, y1, x2, y2}, is processing, session path, jobName, commandLine, tty}.
+/// For a `try` whose failure only leaves a field empty. A timeout (-1712) still ends the script:
+/// swallowed, a hung iTerm2 would cost one full timeout per field per window.
+let unlessTimeout = "on error number n\n if n is -1712 then error number n"
+
+/// iTerm2 answers about one Apple event every 8 to 17ms, so the event count is the cost of a poll.
+/// A property is asked of every window in one event. Variables can't be, so they take up to four
+/// events per window, and go first to leave the rest of the answer fresh.
+///
+/// Returns parallel lists for `reconcilePoll`: {ids, session ids, {path, jobName, commandLine}} from
+/// when the variables were read, then {ids, session ids, names, bounds, is processing, ttys,
+/// active window id}, then {ids, session ids} again.
 /// `with timeout` bounds each Apple event, so a hung iTerm2 fails the poll in seconds, not 2 minutes.
 /// `jobName` is the foreground job and does not require shell integration. As of iTerm 3.7 it hides
 /// helper subprocesses (an MCP server spawned by claude, caffeinate) so the name is the agent itself.
-private let fetchStateScript = """
+let fetchStateScript = """
 tell application "iTerm2"
 with timeout of \(appleEventTimeoutSeconds) seconds
-    set info to {}
-    set activeWinId to 0
-    try
-        set activeWinId to id of current window
-    end try
-    -- `windows` gives z-order references (window 1, window 2, ...) that shift when a window is
-    -- raised, opened or closed mid-loop, so one window could be read twice and another missed.
-    -- Snapshot the ids, then address each window by id. A window closed mid-loop fails this
-    -- run, and the caller keeps the last known list.
-    set wIds to id of windows
-    repeat with i from 1 to count of wIds
-        set wid to item i of wIds
-        set w to (first window whose id is wid)
-        set s to current session of current tab of w
+    set varIds to id of windows
+    if varIds is {} then return {{}, {}, {}, {}, {}, {}, {}, {}, {}, 0, {}, {}}
+    set varSessions to id of current session of current tab of windows
+    set vars to {}
+    repeat with i from 1 to count of varIds
+        set wid to item i of varIds
         set sessionPath to ""
-        try
-            set sessionPath to variable s named "session.path"
-        end try
-        if sessionPath is "" then
-            try
-                set sessionPath to path of s
-            end try
-        end if
         set jobName to ""
         set commandLine to ""
-        try
-            set jobName to variable s named "jobName"
-        end try
-        try
-            set commandLine to variable s named "commandLine"
-        end try
-        set sessionTty to ""
-        try
-            set sessionTty to tty of s
-        end try
-        set end of info to {wid, name of s, bounds of w, is processing of s, sessionPath, jobName, commandLine, sessionTty}
+        tell current session of current tab of window id wid
+            try
+                set sessionPath to variable named "session.path"
+            \(unlessTimeout)
+            end try
+            if sessionPath is "" then
+                try
+                    set sessionPath to path
+                \(unlessTimeout)
+                end try
+            end if
+            try
+                set jobName to variable named "jobName"
+            \(unlessTimeout)
+            end try
+            try
+                set commandLine to variable named "commandLine"
+            \(unlessTimeout)
+            end try
+        end tell
+        set end of vars to {sessionPath, jobName, commandLine}
     end repeat
-    return {info, activeWinId}
+    set activeWinId to 0
+    set wTtys to {}
+    set wIds to id of windows
+    if wIds is {} then return {{}, {}, {}, {}, {}, {}, {}, {}, {}, 0, {}, {}}
+    set wSessions to id of current session of current tab of windows
+    set wNames to name of current session of current tab of windows
+    set wBounds to bounds of windows
+    set wBusy to is processing of current session of current tab of windows
+    try
+        set wTtys to tty of current session of current tab of windows
+    \(unlessTimeout)
+    end try
+    try
+        set activeWinId to id of current window
+    \(unlessTimeout)
+    end try
+    set idsAfter to id of windows
+    set sessionsAfter to id of current session of current tab of windows
 end timeout
 end tell
+set n to count of wIds
+if (count of wNames) is not n or (count of wBounds) is not n or (count of wBusy) is not n then error "window lists differ in length" number 9001
+return {varIds, varSessions, vars, wIds, wSessions, wNames, wBounds, wBusy, wTtys, activeWinId, idsAfter, sessionsAfter}
 """
+
+/// Joins the lists from `fetchStateScript` into `{info, activeWinId}` for `parseITermState`, where each
+/// window record is {id, session name, {x1, y1, x2, y2}, is processing, session path, jobName, commandLine, tty}.
+/// Nested lists keep field boundaries intact, whatever characters titles or paths contain.
+///
+/// The lists are in z-order and matched by position, so a raise, or a tab switch, between two reads
+/// would mix windows up. Returns nil if the windows or their sessions differ before and after, and
+/// the caller keeps the last known list. A change that has reversed itself by the second read (a
+/// glance at another tab, say) is not seen; the next poll corrects the row.
+/// A window opened after the variables were read waits for the next poll.
+func reconcilePoll(_ raw: NSAppleEventDescriptor) -> NSAppleEventDescriptor? {
+    guard raw.numberOfItems == 12 else { return nil }
+    func ids(_ i: Int) -> [Int32] { items(raw.atIndex(i)).map(\.int32Value) }
+    func strings(_ i: Int) -> [String] { items(raw.atIndex(i)).map { $0.stringValue ?? "" } }
+    func items(_ list: NSAppleEventDescriptor?) -> [NSAppleEventDescriptor] {
+        guard let list, list.numberOfItems > 0 else { return [] }
+        return (1...list.numberOfItems).compactMap(list.atIndex)
+    }
+
+    let varIds = ids(1), varSessions = strings(2), vars = items(raw.atIndex(3))
+    let windowIds = ids(4), sessions = strings(5)
+    let names = items(raw.atIndex(6)), bounds = items(raw.atIndex(7)), busy = items(raw.atIndex(8))
+    let ttys = strings(9)
+    let n = windowIds.count
+    guard windowIds == ids(11), sessions == strings(12), sessions.count == n,
+          names.count == n, bounds.count == n, busy.count == n,
+          varSessions.count == varIds.count, vars.count == varIds.count else { return nil }
+
+    let info = NSAppleEventDescriptor.list()
+    for i in 0..<n {
+        guard let v = varIds.firstIndex(of: windowIds[i]) else { continue }
+        // The folder and job came from another tab or pane than the name and activity.
+        guard varSessions[v] == sessions[i] else { return nil }
+        let record = NSAppleEventDescriptor.list()
+        // Ttys are optional, and are left empty unless there is one for every window.
+        let tty = ttys.count == n ? ttys[i] : ""
+        let fields = [NSAppleEventDescriptor(int32: windowIds[i]), names[i], bounds[i], busy[i]]
+            + (1...3).map { vars[v].atIndex($0) ?? NSAppleEventDescriptor(string: "") }
+            + [NSAppleEventDescriptor(string: tty)]
+        for field in fields { record.insert(field, at: 0) }  // 0 appends
+        info.insert(record, at: 0)
+    }
+    let output = NSAppleEventDescriptor.list()
+    output.insert(info, at: 0)
+    output.insert(raw.atIndex(10) ?? NSAppleEventDescriptor(int32: 0), at: 0)
+    return output
+}
 
 /// Returns nil when iTerm2 could not be queried (e.g. Automation permission denied).
 func fetchITermState() -> ITermState? {
     // `tell application` would relaunch iTerm2 if it has been quit.
     guard isITermRunning else { return ITermState(windows: [], activeId: nil) }
-    return AppleScriptRunner.shared.run(fetchStateScript, label: "fetchITermState").flatMap(parseITermState)
+    return AppleScriptRunner.shared.run(fetchStateScript, label: "fetchITermState")
+        .flatMap(reconcilePoll).flatMap(parseITermState)
 }
 
-/// Parses the `{info, activeWinId}` result of `fetchStateScript`; malformed window records are dropped,
+/// Parses the `{info, activeWinId}` result of `reconcilePoll`; malformed window records are dropped,
 /// and so is a repeat of a window id already seen (ids key dictionaries and SwiftUI lists downstream).
 func parseITermState(_ output: NSAppleEventDescriptor) -> ITermState? {
     guard output.numberOfItems == 2, let records = output.atIndex(1) else { return nil }

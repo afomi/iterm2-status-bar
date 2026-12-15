@@ -140,6 +140,71 @@ private func record(
     #expect(state.windows.isEmpty)
 }
 
+/// The raw lists `fetchStateScript` returns, for windows 7 and 9 in sessions s7 and s9.
+private func rawPoll(
+    varIds: [Int32] = [7, 9], varSessions: [String] = ["s7", "s9"],
+    ids: [Int32] = [7, 9], sessions: [String] = ["s7", "s9"], ttys: [String] = ["/dev/ttys007", "/dev/ttys009"],
+    idsAfter: [Int32]? = nil, sessionsAfter: [String]? = nil
+) -> NSAppleEventDescriptor {
+    list([
+        list(varIds.map(int)), list(varSessions.map(str)),
+        list(varIds.map { list([str("/tmp/p\($0)"), str("zsh"), str("-zsh")]) }),
+        list(ids.map(int)), list(sessions.map(str)), list(ids.map { str("name\($0)") }),
+        list(ids.map { list([$0, 20, 110, 220].map(int)) }),
+        list(ids.map { NSAppleEventDescriptor(boolean: $0 == 9) }), list(ttys.map(str)), int(9),
+        list((idsAfter ?? ids).map(int)), list((sessionsAfter ?? sessions).map(str)),
+    ])
+}
+
+@Test func joinsBulkListsIntoWindows() throws {
+    // The order moved between the variables and the bulk reads, which is fine: those join by id.
+    let raw = rawPoll(ids: [9, 7], sessions: ["s9", "s7"], ttys: ["/dev/ttys009", "/dev/ttys007"])
+    let state = try #require(reconcilePoll(raw).flatMap(parseITermState))
+    #expect(state.windows.map(\.id) == [9, 7])
+    #expect(state.windows.map(\.path) == ["/tmp/p9", "/tmp/p7"])
+    #expect(state.windows.map(\.frame.minX) == [9, 7])
+    #expect(state.windows.map(\.isProcessing) == [true, false])
+    #expect(state.ttys == [7: "/dev/ttys007", 9: "/dev/ttys009"])
+    #expect(state.activeId == 9)
+}
+
+@Test func discardsAPollWhoseWindowsOrSessionsChanged() {
+    #expect(reconcilePoll(rawPoll(idsAfter: [9, 7], sessionsAfter: ["s9", "s7"])) == nil)  // raised
+    #expect(reconcilePoll(rawPoll(idsAfter: [7], sessionsAfter: ["s7"])) == nil)  // closed
+    #expect(reconcilePoll(rawPoll(sessionsAfter: ["s7", "other"])) == nil)  // tab switched in the bulk reads
+    #expect(reconcilePoll(rawPoll(varSessions: ["s7", "other"])) == nil)  // tab switched after the variables
+}
+
+@Test func missingTtysDoNotCostTheWindowList() throws {
+    for ttys in [[], ["/dev/ttys007"]] {
+        let state = try #require(reconcilePoll(rawPoll(ttys: ttys)).flatMap(parseITermState))
+        #expect(state.windows.map(\.id) == [7, 9])
+        #expect(state.ttys.isEmpty)
+    }
+}
+
+@Test func windowOpenedMidPollWaitsForTheNext() throws {
+    let state = try #require(reconcilePoll(rawPoll(varIds: [7], varSessions: ["s7"])).flatMap(parseITermState))
+    #expect(state.windows.map(\.id) == [7])
+}
+
+@Test func noWindowsIsAnEmptyListNotAFailure() throws {
+    let raw = rawPoll(varIds: [], varSessions: [], ids: [], sessions: [], ttys: [])
+    #expect(try #require(reconcilePoll(raw).flatMap(parseITermState)).windows.isEmpty)
+}
+
+/// A swallowed timeout would let a hung iTerm2 hold the poll for one timeout per field per window.
+@Test func onlyTimeoutsEndThePoll() {
+    func outcome(_ code: Int) -> String {
+        let script = "try\ntry\nerror number \(code)\n\(unlessTimeout)\nend try\nreturn \"ignored\"\non error number m\nreturn m\nend try"
+        return runProcess("/usr/bin/osascript", ["-e", script], timeout: 5).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    #expect(outcome(-1712) == "-1712")
+    #expect(outcome(-1728) == "ignored")
+    let tries = fetchStateScript.components(separatedBy: "end try").count - 1
+    #expect(tries == fetchStateScript.components(separatedBy: unlessTimeout).count - 1)
+}
+
 @Test func rejectsUnexpectedShape() {
     #expect(parseITermState(str("nope")) == nil)
 }

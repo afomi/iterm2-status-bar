@@ -16,9 +16,14 @@ The main actor owns all UI, store state, and Accessibility calls. AX observers d
 One refresh runs at a time: a detached task queries iTerm2, reads the pins file, and scans ports, then hands the snapshot back to the main actor.
 Every AppleScript call goes through one serial queue, because NSAppleScript must not run concurrently. Debug builds assert that it is never called from the main thread.
 A hung refresh would block every later refresh, and window clicks would queue behind it, so each step has a bound:
-the iTerm2 poll and the raise use `with timeout of 5 seconds`, and `lsof` is terminated after 5s.
+each Apple event in the iTerm2 poll and the raise times out after 5s, the first timeout ends the poll, and `lsof` is terminated after 5s.
 Opening a new window has no timeout, since a timeout error would run the fallback and open a second window.
 AX messaging is capped at 0.5s per call, so a hung app cannot stall the main thread for the default 6s.
+
+iTerm2 answers about one Apple event every 8 to 17ms, so a poll costs as much as the number of events it sends.
+Names, bounds, activity and ttys are asked of all windows at once. The folder, job and command line are session variables, which iTerm2 only answers one session at a time.
+With 29 windows a poll took 0.8 to 1.7s, against 4.5s when every field was asked per window (2026-12-15).
+Bulk answers are matched by position, so the window and session ids are read before and after. If a raise or a tab switch changed them in between, the poll is discarded and the last known list stays. A change that has reversed itself by the second read, such as a glance at another tab, goes unnoticed, and that row can be wrong until the next poll.
 
 ## Session title parsing
 
