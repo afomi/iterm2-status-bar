@@ -10,25 +10,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var toggleSidebarItem: NSMenuItem!
     private var tabsItem: NSMenuItem!
     private var sortItem: NSMenuItem!
-    private var reserveSpaceItem: NSMenuItem!
-    private var accessibilityItem: NSMenuItem!
-    private var claudeStatusItem: NSMenuItem!
-    private var reserveBlocked = false
-    private lazy var reserver = SidebarSpaceReserver { [weak self] in
-        guard Prefs.reserveSpace, let self else { return [] }
-        return self.panels.filter { $0.panel.isVisible }.map { flipped($0.frame, primaryHeight: primaryScreenHeight) }
-    }
+    private var automationItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("applicationDidFinishLaunching screens=\(NSScreen.screens.count)")
 
-        // Accessibility is only used to keep other windows clear of the sidebar.
-        if Prefs.reserveSpace { promptForAccessibility() }
-
         setupStatusItem()
         setupPanels()
 
-        store.onRefresh = { [weak self] in self?.updatePanelVisibility() }
+        store.onRefresh = { [weak self] in
+            self?.updatePanelVisibility()
+            self?.updateMenu()
+        }
 
         store.refresh()
         timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
@@ -43,11 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Polls every 1s while iTerm2 is frontmost, every 10s otherwise.
     @objc private func tick() {
-        // A grant in System Settings arrives with no callback. Keep trying until it sticks.
-        if Prefs.reserveSpace, !reserver.isAttached {
-            reserver.attachIfTrusted()
-        }
-        if accessibilityMissing != reserveBlocked { updateMenu() }
         let interval: TimeInterval = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == iTermBundleID ? 1 : 10
         let now = Date()
         guard now.timeIntervalSince(lastRefresh) >= interval else { return }
@@ -64,35 +52,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupPanels() {
         let retired = panels
         panels = NSScreen.screens.map { screen in
-            SidebarPanel(screen: screen, store: store, onResize: { [weak self] in self?.reserver.sweep() })
+            SidebarPanel(screen: screen, store: store)
         }
         retired.forEach { $0.setVisible(false) }
     }
 
     /// The only place panels are shown or hidden.
     private func updatePanelVisibility() {
-        var appeared = false
         for p in panels {
             let show = showsSidebar(enabled: Prefs.sidebarEnabled, sessionsOnScreen: store.windows(onScreen: p.screen).count)
             guard show != p.panel.isVisible else { continue }
             p.setVisible(show)
-            appeared = appeared || show
         }
-        guard Prefs.reserveSpace else { return }
-        let wasAttached = reserver.isAttached
-        reserver.attachIfTrusted()
-        // Visibility changes, and the moment Accessibility is granted while panels are already up.
-        if appeared || (!wasAttached && reserver.isAttached) {
-            reserver.sweep()
-        }
-    }
-
-    /// The menu must not show a plain checkmark while no window is being kept clear.
-    private var accessibilityMissing: Bool { Prefs.reserveSpace && !AXIsProcessTrusted() }
-
-    private func promptForAccessibility() {
-        // The constant's value; referencing kAXTrustedCheckOptionPrompt itself trips Swift 6 global-state checks.
-        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     // MARK: Menu bar
@@ -111,18 +82,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        automationItem = menuItem("Can't Read iTerm2: Open Automation Settings…", #selector(openAutomationSettings))
+        menu.addItem(automationItem)
         toggleSidebarItem = menuItem("", #selector(toggleSidebar))
         tabsItem = menuItem("Tabs", #selector(toggleLayout))
         sortItem = menuItem("Sort by Attention", #selector(toggleSort))
-        reserveSpaceItem = menuItem("Keep Windows Clear of Sidebar", #selector(toggleReserveSpace))
         menu.addItem(toggleSidebarItem)
         menu.addItem(tabsItem)
         menu.addItem(sortItem)
-        menu.addItem(reserveSpaceItem)
-        claudeStatusItem = menuItem("Use Claude's Own Status", #selector(toggleClaudeStatus))
-        menu.addItem(claudeStatusItem)
-        accessibilityItem = menuItem("Open Accessibility Settings…", #selector(openAccessibilitySettings))
-        menu.addItem(accessibilityItem)
         menu.addItem(.separator())
         menu.addItem(menuItem("Set Windows to \(standardColumns) Columns", #selector(setStandardColumns)))
         menu.addItem(.separator())
@@ -143,23 +110,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleSidebarItem.title = Prefs.sidebarEnabled ? "Hide Sidebar" : "Show Sidebar"
         tabsItem.state = Prefs.layout == .tabs ? .on : .off
         sortItem.state = store.sortOrder == .attention ? .on : .off
-        reserveBlocked = accessibilityMissing
-        reserveSpaceItem.title = "Keep Windows Clear of Sidebar" + (reserveBlocked ? " (Needs Accessibility)" : "")
-        reserveSpaceItem.state = reserveBlocked ? .mixed : Prefs.reserveSpace ? .on : .off
-        accessibilityItem.isHidden = !reserveBlocked
-        claudeStatusItem.state = Prefs.claudeStatus ? .on : .off
-    }
-
-    @objc private func toggleClaudeStatus() {
-        Prefs.claudeStatus.toggle()
-        updateMenu()
-        store.refresh()
+        automationItem.isHidden = !store.pollFailing
+        statusItem.button?.appearsDisabled = store.pollFailing
     }
 
     /// A one-off action, not a setting: later manual resizes are left alone.
     @objc private func setStandardColumns() {
         Task {
-            await Task.detached(priority: .userInitiated) { setITermWindowColumns(standardColumns) }.value
+            let result = await Task.detached(priority: .userInitiated) { setITermWindowColumns(standardColumns) }.value
+            log(result.summary)
             store.refresh()
         }
     }
@@ -174,7 +133,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateMenu()
         setupPanels()
         updatePanelVisibility()
-        if Prefs.reserveSpace { reserver.sweep() }
     }
 
     @objc private func toggleSidebar() {
@@ -183,17 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updatePanelVisibility()
     }
 
-    @objc private func toggleReserveSpace() {
-        Prefs.reserveSpace.toggle()
-        updateMenu()
-        guard Prefs.reserveSpace else { return }
-        promptForAccessibility()
-        reserver.attachIfTrusted()
-        reserver.sweep()
-    }
-
-    /// A stale grant never re-prompts. It has to be removed and added again in Settings.
-    @objc private func openAccessibilitySettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    /// Shown when iTerm2 can't be polled. Allow iTermSidebar under iTerm2 there.
+    @objc private func openAutomationSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
     }
 }

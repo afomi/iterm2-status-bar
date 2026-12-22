@@ -98,14 +98,14 @@ if [ "$MODE" = "release" ]; then
         echo "To notarize: APPLE_ID=you@example.com APP_PASSWORD=xxxx bash build-app.sh release"
     fi
 else
-    # Ad-hoc signatures pin TCC grants to the cdhash, so every rebuild silently loses
-    # Accessibility while System Settings still shows it on. A real identity keeps the grant.
+    # Ad-hoc signatures pin TCC grants to the cdhash, so a rebuild can look like a new app
+    # and macOS asks for Automation again. A real identity keeps the grant.
     IDENTITY="${DEV_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: .*\)"/\1/p' | head -1 || true)}"
     # Hardened Runtime and the entitlements, as in release, so a dev build runs under the same rules.
     codesign --sign "${IDENTITY:--}" --force --options runtime --entitlements iTermSidebar.entitlements "$APP"
     codesign --verify --strict "$APP"
     if codesign -d -r- "$APP" 2>&1 | grep -q "cdhash"; then
-        echo "WARNING: ad-hoc signed. Each rebuild drops Accessibility; re-grant it after every build."
+        echo "WARNING: ad-hoc signed. macOS may ask for Automation access again after each build."
     else
         echo "Signed (dev build): $IDENTITY"
     fi

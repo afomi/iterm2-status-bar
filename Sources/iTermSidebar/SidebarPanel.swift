@@ -18,7 +18,7 @@ final class SidebarPanel {
         return NSRect(x: screen.frame.maxX - w, y: screen.frame.minY, width: w, height: screen.frame.height)
     }
 
-    init(screen: NSScreen, store: WindowStore, onResize: @escaping @MainActor () -> Void) {
+    init(screen: NSScreen, store: WindowStore) {
         self.screen = screen
         panel = NSPanel(
             contentRect: .zero,
@@ -47,7 +47,6 @@ final class SidebarPanel {
                 self.extraWidth = max(0, min(sidebarMaxExtraWidth, self.extraWidth - delta))
                 self.panel.setFrame(self.frame, display: true)
             }
-            handle.onDragEnd = onResize
             hostingView.addSubview(handle)
         }
 
@@ -68,7 +67,6 @@ func showsSidebar(enabled: Bool, sessionsOnScreen: Int) -> Bool {
 
 final class DragHandleView: NSView {
     var onDrag: ((CGFloat) -> Void)?
-    var onDragEnd: (() -> Void)?
     private var startX: CGFloat = 0
 
     override func resetCursorRects() {
@@ -84,9 +82,5 @@ final class DragHandleView: NSView {
         let currentX = NSEvent.mouseLocation.x
         onDrag?(currentX - startX)
         startX = currentX
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        onDragEnd?()
     }
 }

@@ -149,7 +149,7 @@ struct WindowRow: View {
                 }
             }
         }
-        .help(window.path)
+        .help(demoDisplayPath(window.path))
     }
 }
 
@@ -167,7 +167,7 @@ struct PinnedRow: View {
                 RowTitle(text: demoDisplayName(forPath: path), color: .secondary)
             }
         }
-        .help(path)
+        .help(demoDisplayPath(path))
     }
 }
 
@@ -302,7 +302,7 @@ struct SessionTab: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(window.path)
+            .help(demoDisplayPath(window.path))
 
             if let port = ports.first {
                 Button(action: { openLocalPort(port) }) {
@@ -394,7 +394,7 @@ struct TabStripView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 6)
-                .help(path)
+                .help(demoDisplayPath(path))
             }
 
             Button(action: editPinnedProjects) {

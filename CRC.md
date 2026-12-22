@@ -42,7 +42,6 @@ classDiagram
         +[SidebarPanel] panels
         +NSStatusItem statusItem
         +WindowStore store
-        +SidebarSpaceReserver reserver
         +Timer timer
         +setupPanels()
         +setupStatusItem()
@@ -54,13 +53,6 @@ classDiagram
         +NSScreen screen
         +NSRect frame
         +setVisible(Bool)
-    }
-
-    class SidebarSpaceReserver {
-        +Bool isAttached
-        +attachIfTrusted()
-        +sweep()
-        -clamp(AXUIElement, requireOuterEdge, confirm)
     }
 
     class SidebarView {
@@ -96,7 +88,6 @@ classDiagram
 
     AppDelegate --> WindowStore : owns
     AppDelegate --> SidebarPanel : one per screen
-    AppDelegate --> SidebarSpaceReserver : owns, feeds visible panel rects
     SidebarPanel --> SidebarView : hosts
     SidebarPanel --> DragHandleView : attaches to left edge
     SidebarView --> WindowStore : observes (@ObservedObject)
@@ -141,4 +132,4 @@ sequenceDiagram
 | Clicks bypass the AppleScript queue (`WindowRaiser`) | A poll takes seconds with many windows, and a click would wait for it |
 | Skip AppleScript when iTerm2 isn't running | `tell application` would relaunch iTerm2 after the user quits it |
 | Sidebar visibility = `Prefs.sidebarEnabled && screen has windows` | One method shows/hides panels, so Hide survives refreshes |
-| Trim windows via Accessibility, not reserve space | macOS has no public API to shrink `visibleFrame` |
+| Leave other apps' windows alone | macOS has no public API to shrink `visibleFrame`, and trimming windows meant watching every app over Accessibility |

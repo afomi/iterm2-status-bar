@@ -16,9 +16,8 @@ showing all open iTerm2 windows — filtered to the windows on each screen.
 - Listening dev servers (TCP 4000–4999 by default) appear under the window whose folder they run in; click to open
 - Pinned projects (`~/.config/iterm-sidebar/pinned.txt`) that aren't open yet; click to open a new iTerm2 window there
 - Drag the sidebar's left edge to widen it (up to +100pt)
-- Keeps other apps' windows clear of the sidebar and the tab shelf: a zoom or resize into that chrome is pulled back out
 - Refreshes every 1s when iTerm2 is active, every 10s in the background
-- Menu bar icon — Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Set Windows to 100 Columns, Quit
+- Menu bar icon — Hide/Show Sidebar, Tabs, Sort by Attention, Set Windows to 100 Columns, Quit
 - No Dock icon
 
 ## Requirements
@@ -29,21 +28,16 @@ showing all open iTerm2 windows — filtered to the windows on each screen.
 ## Install
 
 ```bash
-git clone https://github.com/yourusername/iterm2-status-bar
+git clone https://github.com/afomi/iterm2-status-bar
 cd iterm2-status-bar
 bash build-app.sh
 ```
 
-This compiles the app and opens it. On first launch:
-
-1. Grant **Automation** access to control iTerm2
-   (System Settings → Privacy & Security → Automation → iTermSidebar → iTerm2)
-2. Grant **Accessibility** access when prompted
-   (System Settings → Privacy & Security → Accessibility → iTermSidebar).
-   Only needed for *Keep Windows Clear of Sidebar*; turn that off in the menu and the app never asks.
-   If the menu item says *(Needs Accessibility)* while the switch in Settings is on, the grant is stale:
-   remove the entry with **−**, then add `iTermSidebar.app` again.
-   Dev builds are ad-hoc signed, so macOS may ask again after each rebuild.
+This compiles the app and opens it.
+On first launch, grant **Automation** access to control iTerm2
+(System Settings → Privacy & Security → Automation → iTermSidebar → iTerm2).
+That is the only permission the app asks for.
+Without an Apple Development identity, builds are ad-hoc signed and macOS may ask again after a rebuild.
 
 ## Install to /Applications
 
@@ -65,7 +59,7 @@ Add `/Applications/iTermSidebar.app` to System Settings → General → Login It
 | Click a `· :4001` port | Opens `http://localhost:4001` |
 | Click a pinned `+` row | Opens a new iTerm2 window in that folder |
 | Drag sidebar left edge | Widens the sidebar |
-| Click menu bar icon | Hide/Show Sidebar, Tabs, Sort by Attention, Keep Windows Clear of Sidebar, Set Windows to 100 Columns, Quit |
+| Click menu bar icon | Hide/Show Sidebar, Tabs, Sort by Attention, Set Windows to 100 Columns, Quit |
 | Yellow ring | Session is working (iTerm saw output recently) |
 | Green dot | This is the focused window, and it is idle |
 | Blue dot | Needs a look: work finished off to the side, or you left this window in the last 3 minutes |
@@ -79,14 +73,9 @@ The app uses AppleScript to query iTerm2 every few seconds:
 - Raises windows by stable iTerm2 window id
 - A dot on the right edge of the row names the agent: orange Claude, black Grok, purple Codex. Other rows keep a hollow placeholder. `claude.exe` and `grok-1` count. The row text is the directory.
 
+The sidebar and the tab shelf float above other windows and leave them where they are.
 macOS has no public API to reserve screen-edge space (nothing like a Windows AppBar), so
-zoom and tiling size windows underneath the sidebar and the tab shelf. The app watches other
-apps' windows through the Accessibility API. A window created or resized into the list is
-narrowed to the list's left edge; one zoomed under the shelf is pulled down to sit just
-below it. A plain drag is left alone. So is a full-screen window, a window that would end
-up narrower than 300pt, and a window that continues onto another display. If Accessibility
-is missing, the app keeps checking and the menu item says so. Ad-hoc rebuilds make macOS
-forget that grant, so dev builds sign with an Apple Development identity.
+a zoomed or tiled window extends underneath them.
 
 ## Port range
 
@@ -103,7 +92,15 @@ Pinned folders without an open window are listed under **Pinned** on every sideb
 A screen with no iTerm2 sessions shows no sidebar, so open one window to reach your pins there.
 Use **Edit Pinned Projects** at the bottom of the sidebar to open the file in TextEdit.
 
-No network access. No data collection. Runs entirely locally.
+## Privacy
+
+The app makes no network requests and collects no data. Everything it reads stays on your Mac:
+
+- iTerm2 window titles, folders, the foreground command line, and whether a session is busy, over AppleScript. It never reads terminal contents.
+- Listening ports and the folders of the processes that own them, from `lsof`.
+
+iTerm2 is the only app it reads or controls, and it needs no Accessibility access.
+Folder paths are marked private in the system log.
 
 ## Build from source
 
@@ -129,11 +126,11 @@ If a build is already running, `open` only focuses it; quit it from the menu bar
 | `WindowRaiser.swift` | Raises a clicked window without waiting for the poll |
 | `Session.swift` | Dot state (working / active / review / dormant) and agent names |
 | `Ports.swift` / `Pinned.swift` | `lsof` port scan / pinned-projects file |
-| `SidebarSpaceReserver.swift` | Accessibility-based window trimming |
-| `Geometry.swift` | Coordinate flips, screen assignment, trim math (pure, tested) |
+| `Geometry.swift` | Coordinate flips, screen assignment, tab widths (pure, tested) |
 | `Demo.swift` | Fake names for screenshots |
+
 Use `LAUNCH=0 bash build-app.sh` to build without launching, or `TEAM_ID=… bash build-app.sh release` to sign and notarize.
-Dev builds sign with your Apple Development identity when you have one (`DEV_IDENTITY` picks another) and fall back to ad-hoc, which loses Accessibility on every rebuild.
+Dev builds sign with your Apple Development identity when you have one (`DEV_IDENTITY` picks another) and fall back to ad-hoc, which can make macOS ask for Automation again after a rebuild.
 
 ## License
 

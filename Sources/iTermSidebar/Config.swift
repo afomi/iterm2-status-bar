@@ -33,10 +33,6 @@ enum Prefs {
         get { bool("sidebarEnabled") }
         set { UserDefaults.standard.set(newValue, forKey: "sidebarEnabled") }
     }
-    static var reserveSpace: Bool {
-        get { bool("reserveSpace") }
-        set { UserDefaults.standard.set(newValue, forKey: "reserveSpace") }
-    }
     static var layout: SidebarLayout {
         get { SidebarLayout(rawValue: UserDefaults.standard.string(forKey: "layout") ?? "") ?? .list }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "layout") }
@@ -44,11 +40,6 @@ enum Prefs {
     static var sort: SidebarSort {
         get { SidebarSort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .project }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "sort") }
-    }
-    /// Off by default: an experiment, reading Claude Code's undocumented session files.
-    static var claudeStatus: Bool {
-        get { UserDefaults.standard.bool(forKey: "claudeStatus") }
-        set { UserDefaults.standard.set(newValue, forKey: "claudeStatus") }
     }
     /// No menu item: `defaults write studio.civic.iterm-sidebar portRange 3000-4999`, then relaunch.
     static var portRange: String { validPortRange(UserDefaults.standard.string(forKey: "portRange")) }

@@ -9,16 +9,18 @@ final class WindowStore: ObservableObject {
     @Published private(set) var marks: [Int: SessionMark] = [:]
     /// Folder order, or working / review / focused / dormant. The menu toggles this.
     @Published var sortOrder: SidebarSort = Prefs.sort
+    /// True once several polls in a row have failed, so a one-off mismatch (a raise mid-poll) doesn't show.
+    /// Usually iTerm2's Automation permission is missing; the menu then says so.
+    @Published private(set) var pollFailing = false
     var onRefresh: (() -> Void)?
     private var refreshInFlight = false
+    private var failedPolls = 0
     private var attention = SessionAttention()
 
     private struct Snapshot: Sendable {
         let state: ITermState?
         let pinned: [String]
         let ports: [String: [Int]]
-        /// nil when the Claude status toggle is off or the session files can't be read.
-        let claudeBusy: [String: Bool]?
     }
 
     func refresh() {
@@ -26,13 +28,11 @@ final class WindowStore: ObservableObject {
         refreshInFlight = true
         let raises = WindowRaiser.shared.mark()
         Task {
-            let useClaudeStatus = Prefs.claudeStatus
             let snapshot = await Task.detached(priority: .background) {
                 Snapshot(
                     state: fetchITermState(),
                     pinned: loadPinnedPaths(),
-                    ports: fetchPortMap(),
-                    claudeBusy: useClaudeStatus ? fetchClaudeBusyByTty() : nil
+                    ports: fetchPortMap()
                 )
             }.value
             apply(snapshot, focusSettled: WindowRaiser.shared.focusIsSettled(since: raises))
@@ -48,11 +48,9 @@ final class WindowStore: ObservableObject {
     /// until the next poll, so the highlight doesn't jump back.
     private func apply(_ snapshot: Snapshot, focusSettled: Bool) {
         let now = Date()
+        notePoll(succeeded: snapshot.state != nil)
         if let state = snapshot.state {
-            var windows = state.windows.map(applyDemoMode)  // no-op unless demoMode in Demo.swift
-            if let claudeBusy = snapshot.claudeBusy {
-                windows = applyClaudeStatus(windows, ttys: state.ttys, busyByTty: claudeBusy)
-            }
+            let windows = state.windows.map(applyDemoMode)  // no-op unless demoMode in Demo.swift
             let focusedId = focusSettled ? state.activeId : activeId
             attention = attentionAfterPoll(
                 attention,
@@ -67,6 +65,19 @@ final class WindowStore: ObservableObject {
         if snapshot.pinned != pinnedPaths { pinnedPaths = snapshot.pinned }
         if snapshot.ports != portMap { portMap = snapshot.ports }
         publishMarks(now: now)
+    }
+
+    private func notePoll(succeeded: Bool) {
+        let limit = 3
+        if succeeded {
+            if failedPolls >= limit { log("iTerm2 poll recovered") }
+            failedPolls = 0
+        } else {
+            failedPolls += 1
+            if failedPolls == limit { log("iTerm2 poll has failed \(limit) times in a row; keeping the last window list") }
+        }
+        let failing = failedPolls >= limit
+        if failing != pollFailing { pollFailing = failing }
     }
 
     private func publishMarks(now: Date) {

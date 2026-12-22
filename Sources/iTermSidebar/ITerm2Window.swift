@@ -7,15 +7,13 @@ struct ITerm2Window: Identifiable, Equatable, Sendable {
     let process: String  // sort within group; agent label when recognized
     let path: String     // full expanded path from iTerm2 session
     let frame: CGRect    // iTerm2 bounds, top-left coords
-    var isProcessing: Bool  // var so Claude's own status can replace it (ClaudeStatus.swift)
+    let isProcessing: Bool
     let llm: String?     // Claude, Codex, Grok, … nil when the job isn't a known agent
 }
 
 struct ITermState: Equatable, Sendable {
     var windows: [ITerm2Window]
     var activeId: Int?
-    /// [window id: "/dev/ttysNNN"] of each window's current session.
-    var ttys: [Int: String] = [:]
 }
 
 func makeWindow(

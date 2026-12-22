@@ -34,6 +34,12 @@ func demoDisplayName(forPath path: String) -> String {
     return demoMode ? fakeDir(for: realDir) : realDir
 }
 
+/// For tooltips, which would otherwise show the real path in a screenshot.
+@MainActor
+func demoDisplayPath(_ path: String) -> String {
+    demoMode ? "~/\(demoDisplayName(forPath: path))" : path
+}
+
 @MainActor
 func applyDemoMode(_ w: ITerm2Window) -> ITerm2Window {
     guard demoMode else { return w }

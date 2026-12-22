@@ -6,3 +6,15 @@
 iterm2-status-bar
 iterm2-status-bar-demo
 *.zip
+
+# Local agent settings, notes and handoffs
+.claude/
+CLAUDE.local.md
+
+# Secrets and signing material
+.env
+.env.*
+*.p8
+*.p12
+*.cer
+*.mobileprovision

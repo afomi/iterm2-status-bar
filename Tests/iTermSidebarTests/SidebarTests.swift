@@ -13,12 +13,12 @@ import Testing
 // MARK: - Session title / path
 
 @Test func prefersRealSessionPath() {
-    let w = makeWindow(id: 1, sessionName: "claude — ~/elsewhere", path: "~/workspace/commons", frame: .zero, processing: false)
-    #expect(w.title == "commons")
-    #expect(w.dir == "commons")
+    let w = makeWindow(id: 1, sessionName: "claude — ~/elsewhere", path: "~/workspace/common-ground", frame: .zero, processing: false)
+    #expect(w.title == "common-ground")
+    #expect(w.dir == "common-ground")
     #expect(w.process == "Claude")
     #expect(w.llm == "Claude")
-    #expect(w.path == NSString("~/workspace/commons").expandingTildeInPath)
+    #expect(w.path == NSString("~/workspace/common-ground").expandingTildeInPath)
 }
 
 @Test(arguments: [" — ", " - "])
@@ -143,7 +143,7 @@ private func record(
 /// The raw lists `fetchStateScript` returns, for windows 7 and 9 in sessions s7 and s9.
 private func rawPoll(
     varIds: [Int32] = [7, 9], varSessions: [String] = ["s7", "s9"],
-    ids: [Int32] = [7, 9], sessions: [String] = ["s7", "s9"], ttys: [String] = ["/dev/ttys007", "/dev/ttys009"],
+    ids: [Int32] = [7, 9], sessions: [String] = ["s7", "s9"],
     idsAfter: [Int32]? = nil, sessionsAfter: [String]? = nil
 ) -> NSAppleEventDescriptor {
     list([
@@ -151,20 +151,19 @@ private func rawPoll(
         list(varIds.map { list([str("/tmp/p\($0)"), str("zsh"), str("-zsh")]) }),
         list(ids.map(int)), list(sessions.map(str)), list(ids.map { str("name\($0)") }),
         list(ids.map { list([$0, 20, 110, 220].map(int)) }),
-        list(ids.map { NSAppleEventDescriptor(boolean: $0 == 9) }), list(ttys.map(str)), int(9),
+        list(ids.map { NSAppleEventDescriptor(boolean: $0 == 9) }), int(9),
         list((idsAfter ?? ids).map(int)), list((sessionsAfter ?? sessions).map(str)),
     ])
 }
 
 @Test func joinsBulkListsIntoWindows() throws {
     // The order moved between the variables and the bulk reads, which is fine: those join by id.
-    let raw = rawPoll(ids: [9, 7], sessions: ["s9", "s7"], ttys: ["/dev/ttys009", "/dev/ttys007"])
+    let raw = rawPoll(ids: [9, 7], sessions: ["s9", "s7"])
     let state = try #require(reconcilePoll(raw).flatMap(parseITermState))
     #expect(state.windows.map(\.id) == [9, 7])
     #expect(state.windows.map(\.path) == ["/tmp/p9", "/tmp/p7"])
     #expect(state.windows.map(\.frame.minX) == [9, 7])
     #expect(state.windows.map(\.isProcessing) == [true, false])
-    #expect(state.ttys == [7: "/dev/ttys007", 9: "/dev/ttys009"])
     #expect(state.activeId == 9)
 }
 
@@ -175,21 +174,13 @@ private func rawPoll(
     #expect(reconcilePoll(rawPoll(varSessions: ["s7", "other"])) == nil)  // tab switched after the variables
 }
 
-@Test func missingTtysDoNotCostTheWindowList() throws {
-    for ttys in [[], ["/dev/ttys007"]] {
-        let state = try #require(reconcilePoll(rawPoll(ttys: ttys)).flatMap(parseITermState))
-        #expect(state.windows.map(\.id) == [7, 9])
-        #expect(state.ttys.isEmpty)
-    }
-}
-
 @Test func windowOpenedMidPollWaitsForTheNext() throws {
     let state = try #require(reconcilePoll(rawPoll(varIds: [7], varSessions: ["s7"])).flatMap(parseITermState))
     #expect(state.windows.map(\.id) == [7])
 }
 
 @Test func noWindowsIsAnEmptyListNotAFailure() throws {
-    let raw = rawPoll(varIds: [], varSessions: [], ids: [], sessions: [], ttys: [])
+    let raw = rawPoll(varIds: [], varSessions: [], ids: [], sessions: [])
     #expect(try #require(reconcilePoll(raw).flatMap(parseITermState)).windows.isEmpty)
 }
 
@@ -367,17 +358,6 @@ private func rawPoll(
     #expect(tabWidth(available: 500, count: 0) == tabMaxWidth)
 }
 
-@Test func clampsWindowsZoomedUnderSidebar() {
-    let sidebar = CGRect(x: 780, y: 0, width: 220, height: 800)  // right edge of a 1000-wide screen
-    let zoomed = CGRect(x: 0, y: 25, width: 1000, height: 775)
-    #expect(clampedWidth(for: zoomed, sidebars: [sidebar], minimumWidth: 300) == 780)
-    // Clear of the sidebar, parked behind it, too narrow, or spanning onto the next display: untouched.
-    #expect(clampedWidth(for: CGRect(x: 0, y: 0, width: 700, height: 500), sidebars: [sidebar], minimumWidth: 300) == nil)
-    #expect(clampedWidth(for: CGRect(x: 800, y: 0, width: 150, height: 500), sidebars: [sidebar], minimumWidth: 300) == nil)
-    #expect(clampedWidth(for: CGRect(x: 600, y: 0, width: 300, height: 500), sidebars: [sidebar], minimumWidth: 300) == nil)
-    #expect(clampedWidth(for: CGRect(x: 500, y: 0, width: 900, height: 500), sidebars: [sidebar], minimumWidth: 300) == nil)
-}
-
 @Test func sortsByFolderUnlessAttentionIsAskedFor() {
     let windows = [
         makeWindow(id: 1, sessionName: "zsh — ~/zeta", path: "/tmp/zeta", frame: .zero, processing: false),
@@ -394,72 +374,6 @@ private func rawPoll(
         makeWindow(id: 9, sessionName: "zsh — ~/a", path: "/tmp/a", frame: .zero, processing: false),
     ]
     #expect(sortedForSidebar(tied, marks: [:], order: .attention).map(\.id) == [9, 8])
-}
-
-@Test func clampedFramePullsWindowsOutFromUnderTheBarAndTheShelf() {
-    let sidebar = CGRect(x: 780, y: 0, width: 220, height: 800)
-    let zoomed = CGRect(x: 0, y: 25, width: 1000, height: 775)
-    let trimmed = clampedFrame(for: zoomed, reserved: [sidebar], minimumWidth: 300)
-    #expect(trimmed?.width == 780)
-    #expect(trimmed?.origin == zoomed.origin)
-    #expect(trimmed?.height == zoomed.height)
-
-    let shelf = CGRect(x: 0, y: 25, width: 1440, height: 42)
-    let underShelf = CGRect(x: 0, y: 25, width: 1440, height: 775)
-    let dropped = clampedFrame(for: underShelf, reserved: [shelf], minimumWidth: 300)
-    #expect(dropped?.origin.y == 67)
-    #expect(dropped?.height == 733)
-    #expect(dropped?.width == 1440)
-    #expect(dropped?.origin.x == 0)
-
-    // A drag that overlaps the bar, but is not pinned to the screen edge, stays put.
-    let drag = CGRect(x: 100, y: 25, width: 750, height: 600) // maxX 850, sidebar maxX 1000
-    #expect(clampedFrame(for: drag, reserved: [sidebar], minimumWidth: 300, requireOuterEdge: true) == nil)
-    #expect(clampedFrame(for: drag, reserved: [sidebar], minimumWidth: 300)?.width == 680)
-
-    // The same window, zoomed so its right edge meets the bar's right edge, is trimmed.
-    let atEdge = CGRect(x: 200, y: 25, width: 800, height: 775) // maxX 1000
-    let edge = clampedFrame(for: atEdge, reserved: [sidebar], minimumWidth: 300, requireOuterEdge: true)
-    #expect(edge?.width == 580)
-    #expect(edge?.origin == atEdge.origin)
-
-    // A window whose top sits down inside the shelf is a drag, not a zoom.
-    let intoShelf = CGRect(x: 0, y: 50, width: 1440, height: 600)
-    #expect(clampedFrame(for: intoShelf, reserved: [shelf], minimumWidth: 300, requireOuterEdge: true) == nil)
-    #expect(clampedFrame(for: intoShelf, reserved: [shelf], minimumWidth: 300)?.origin.y == 67)
-
-    // Dragged flush to the top, under the shelf: a move alone never shortens it.
-    let dragToTop = CGRect(x: 0, y: 25, width: 1440, height: 600)
-    #expect(clampedFrame(for: dragToTop, reserved: [shelf], minimumWidth: 300, requireOuterEdge: true) == nil)
-
-    // Continues onto the next display, or starts on a display above the shelf: untouched.
-    #expect(clampedFrame(for: CGRect(x: 500, y: 0, width: 900, height: 500), reserved: [sidebar], minimumWidth: 300) == nil)
-    #expect(clampedFrame(for: CGRect(x: 0, y: -700, width: 1440, height: 1500), reserved: [shelf], minimumWidth: 300) == nil)
-}
-
-// MARK: - Claude's own status (optional, off by default)
-
-@Test func readsClaudeSessionRecord() {
-    let json = #"{"pid":19429,"cwd":"/x","kind":"interactive","status":"busy","name":"x-2c"}"#
-    #expect(parseClaudeSession(Data(json.utf8)) == ClaudeSessionRecord(pid: 19429, status: "busy"))
-    #expect(parseClaudeSession(Data("not json".utf8)) == nil)
-}
-
-@Test func mapsPidsToTerminals() {
-    let output = "19429 ttys012\n  801 ??\n 3051 ttys003\n"
-    #expect(parsePsTty(output) == [19429: "/dev/ttys012", 3051: "/dev/ttys003"])
-}
-
-@Test func claudeStatusDecidesClaudeRowsOnly() {
-    let quietButBusy = makeWindow(id: 1, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: false)
-    let noisyButIdle = makeWindow(id: 2, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: true)
-    let noFile = makeWindow(id: 3, sessionName: "claude", path: "~/workspace/tink", frame: .zero, processing: true)
-    let grok = makeWindow(id: 4, sessionName: "grok", path: "~/workspace/past", frame: .zero, processing: true)
-    let ttys = [1: "/dev/ttys001", 2: "/dev/ttys002", 3: "/dev/ttys003", 4: "/dev/ttys004"]
-    let busy = ["/dev/ttys001": true, "/dev/ttys002": false, "/dev/ttys004": false]
-
-    let result = applyClaudeStatus([quietButBusy, noisyButIdle, noFile, grok], ttys: ttys, busyByTty: busy)
-    #expect(result.map(\.isProcessing) == [true, false, true, true])
 }
 
 // MARK: - Clicking a row
@@ -560,4 +474,19 @@ private func settle(_ raiser: WindowRaiser) async throws {
     #expect(script.contains("set wIds to id of windows"))
     #expect(script.contains("set columns of current session of current tab of (first window whose id is wid) to 100"))
     #expect(script.contains("with timeout of \(appleEventTimeoutSeconds) seconds"))
+}
+
+/// A swallowed timeout would cost one timeout per window; a refusal is counted, not hidden.
+@Test func columnsScriptCountsRefusalsButEndsOnTimeout() {
+    let script = setColumnsScript(100)
+    #expect(script.contains(unlessTimeout))
+    #expect(script.contains("set refused to refused + 1"))
+    #expect(script.contains("return {count of wIds, refused}"))
+}
+
+@Test func columnsResultReadsTheScriptAnswer() {
+    #expect(ColumnsResult(list([int(5), int(2)])) == .done(windows: 5, refused: 2))
+    #expect(ColumnsResult(nil) == .failed)
+    #expect(ColumnsResult(str("nope")) == .failed)
+    #expect(ColumnsResult.done(windows: 5, refused: 2).summary == "Set Columns: 3 of 5 windows resized")
 }
